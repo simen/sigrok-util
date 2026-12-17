@@ -1,0 +1,65 @@
+.TH SIGROK\-FWEXTRACT\-SALEAE\-LOGIC4 1 "Dec 17, 2026"
+.SH "NAME"
+sigrok\-fwextract\-saleae\-logic4 \- Extract Saleae Logic 4 firmware
+.SH "SYNOPSIS"
+.B sigrok\-fwextract\-saleae\-logic4 FILE
+.SH "DESCRIPTION"
+This tool extracts the Cypress FX2LP firmware for the Saleae Logic 4
+(USB VID:PID 21a9:1003, "Logic Student") USB logic analyzer from the
+vendor's Saleae Logic 2 software.
+.PP
+Download Saleae Logic 2 for Linux (AppImage), macOS, or Windows and locate
+the device library file (exact paths may vary by version):
+.IP \(bu 2
+Linux AppImage (extract with
+.BR "--appimage-extract" "), typically:"
+.br
+.I squashfs-root/resources/linux-x64/libgraph_server_shared.so
+.IP \(bu 2
+macOS:
+.br
+.I /Applications/Saleae Logic.app/Contents/Resources/macos-arm64/libgraph_server_shared.dylib
+.IP \(bu 2
+Windows, typically:
+.br
+.I Logic\\resources\\windows-x64\\graph_server_shared.dll
+.PP
+In order to extract the firmware, run the following command:
+.PP
+.B "  $ sigrok-fwextract-saleae-logic4 libgraph_server_shared.so"
+.br
+.RB "  saved 8152 bytes to saleae-logic4-fx2.fw"
+.PP
+Copy the resulting file over to the location where libsigrok expects
+to find its firmware files. By default this is
+.BR /usr/local/share/sigrok-firmware
+or
+.BR $HOME/.local/share/sigrok-firmware .
+.SH OPTIONS
+None.
+.SH "EXIT STATUS"
+Exits with 0 on success, 1 on failure.
+.SH "SEE ALSO"
+\fBsigrok\-fwextract\-saleae\-logic16\fP(1)
+.br
+\fBsigrok\-fwextract\-dreamsourcelab\-dslogic\fP(1)
+.br
+\fBsigrok\-fwextract\-hantek\-dso\fP(1)
+.br
+\fBsigrok\-fwextract\-kingst\-la2016\fP(1)
+.br
+\fBsigrok\-fwextract\-lecroy\-logicstudio\fP(1)
+.br
+\fBsigrok\-fwextract\-sysclk\-lwla1016\fP(1)
+.br
+\fBsigrok\-fwextract\-sysclk\-lwla1034\fP(1)
+.SH "BUGS"
+Please report any bugs via Bugzilla
+.RB "(" http://sigrok.org/bugzilla ")"
+or on the sigrok\-devel mailing list
+.RB "(" sigrok\-devel@lists.sourceforge.net ")."
+.SH "LICENSE"
+This program is covered by the GNU General Public License (GPL),
+version 3 or later.
+.SH "AUTHORS"
+Please see the individual source code files.

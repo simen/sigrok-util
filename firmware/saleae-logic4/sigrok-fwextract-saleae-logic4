@@ -1,0 +1,144 @@
+#!/usr/bin/python3
+##
+## This file is part of the sigrok-util project.
+##
+## Copyright (C) 2026 Simen Svale Skogsrud
+##
+## This program is free software; you can redistribute it and/or modify
+## it under the terms of the GNU General Public License as published by
+## the Free Software Foundation; either version 3 of the License, or
+## (at your option) any later version.
+##
+## This program is distributed in the hope that it will be useful,
+## but WITHOUT ANY WARRANTY; without even the implied warranty of
+## MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+## GNU General Public License for more details.
+##
+## You should have received a copy of the GNU General Public License
+## along with this program; if not, see <http://www.gnu.org/licenses/>.
+##
+
+"""Extract Cypress FX2LP firmware for the Saleae Logic 4 (21a9:1003).
+
+Saleae Logic 2 embeds the FX2 firmware images as NUL-terminated Intel HEX
+text inside its device library (exact paths may vary by version):
+  Linux   (typically) squashfs-root/resources/linux-x64/libgraph_server_shared.so
+  macOS   Saleae Logic.app/Contents/Resources/macos-arm64/libgraph_server_shared.dylib
+  Windows (typically) Logic\\resources\\windows-x64\\graph_server_shared.dll
+
+This script does not depend on ELF/Mach-O/PE parsing. It scans the binary for
+Intel HEX blocks, validates record checksums, converts each candidate block to
+a flat 8051 image, and selects the image whose USB device descriptor matches
+VID:PID 21a9:1003 with the UTF-16LE product string "Logic Student".
+
+Output: saleae-logic4-fx2.fw (flat binary loaded at address 0 by libsigrok's
+ezusb_upload_firmware()). The Logic 4 has no FPGA, so no bitstream is needed.
+"""
+
+import re
+import sys
+
+HEXBLOCK = re.compile(rb'(?::[0-9A-Fa-f]{10,}\r?\n)+:00000001FF')
+
+# USB device descriptor prefix for Saleae Logic 4 ("Logic Student"):
+# bLength=0x12, bDescriptorType=0x01, bcdUSB=0x0200,
+# bDeviceClass/SubClass/Protocol=0xff/0xff/0xff, bMaxPacketSize0=0x40,
+# idVendor=0x21a9, idProduct=0x1003
+LOGIC4_USB_DESC = bytes([
+    0x12, 0x01, 0x00, 0x02,
+    0xff, 0xff, 0xff, 0x40,
+    0xa9, 0x21, 0x03, 0x10,
+])
+LOGIC4_PRODUCT_UTF16LE = 'Logic Student'.encode('utf-16le')
+OUTPUT_FILENAME = 'saleae-logic4-fx2.fw'
+
+
+def parse_ihex(block):
+    mem = {}
+    upper = 0
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if not line.startswith(b':'):
+            raise ValueError('ihex line does not start with ":"')
+        rec = bytes.fromhex(line[1:].decode('ascii'))
+        if len(rec) < 5 or rec[0] != len(rec) - 5:
+            raise ValueError('invalid ihex record length')
+        if (sum(rec) & 0xff) != 0:
+            raise ValueError('invalid ihex checksum')
+        byte_count = rec[0]
+        addr = (rec[1] << 8) | rec[2]
+        rtype = rec[3]
+        if rtype == 0:
+            for i in range(byte_count):
+                mem[upper + addr + i] = rec[4 + i]
+        elif rtype == 1:
+            break
+        elif rtype == 2 and byte_count == 2:
+            upper = ((rec[4] << 8) | rec[5]) << 4
+        elif rtype == 4 and byte_count == 2:
+            upper = ((rec[4] << 8) | rec[5]) << 16
+        else:
+            raise ValueError('unsupported ihex record type %d' % rtype)
+    if not mem:
+        return None
+    img = bytearray(b'\x00' * (max(mem) + 1))
+    for a, v in mem.items():
+        img[a] = v
+    return bytes(img)
+
+
+def is_logic4_firmware(img):
+    return LOGIC4_USB_DESC in img and LOGIC4_PRODUCT_UTF16LE in img
+
+
+def usage():
+    print('Usage: %s <libgraph_server_shared.so|.dylib|.dll>'
+          % sys.argv[0], file=sys.stderr)
+    sys.exit(1)
+
+
+def main():
+    if len(sys.argv) != 2:
+        usage()
+
+    in_path = sys.argv[1]
+    try:
+        with open(in_path, 'rb') as f:
+            data = f.read()
+    except OSError as e:
+        sys.exit('Error reading %s: %s' % (in_path, e))
+
+    matches = []
+    for m in HEXBLOCK.finditer(data):
+        try:
+            img = parse_ihex(m.group(0))
+        except ValueError:
+            continue
+        if img and is_logic4_firmware(img):
+            matches.append(img)
+
+    if not matches:
+        sys.exit(
+            'Error: No Saleae Logic 4 (21a9:1003) FX2 firmware found in %s'
+            % in_path)
+
+    unique = set(matches)
+    if len(unique) > 1:
+        sys.exit(
+            'Error: Found %d different Logic 4 firmware images; '
+            'refusing to guess' % len(unique))
+
+    fw = matches[0]
+    try:
+        with open(OUTPUT_FILENAME, 'wb') as f:
+            f.write(fw)
+    except OSError as e:
+        sys.exit('Error writing %s: %s' % (OUTPUT_FILENAME, e))
+
+    print('saved %d bytes to %s' % (len(fw), OUTPUT_FILENAME))
+
+
+if __name__ == '__main__':
+    main()
